@@ -2,6 +2,9 @@
 
 PyTorch Geometricのデータセットを使用してネットワーク指標を計算・可視化するStreamlitアプリケーション。
 
+<img width="1419" height="807" alt="image" src="https://github.com/user-attachments/assets/57300cec-f628-4070-be36-2125865a44dd" />
+
+
 ## 機能
 
 ### 計算可能なネットワーク指標
