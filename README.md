@@ -4,6 +4,9 @@ PyTorch Geometricのデータセットを使用してネットワーク指標を
 
 <img width="1419" height="807" alt="image" src="https://github.com/user-attachments/assets/57300cec-f628-4070-be36-2125865a44dd" />
 
+<img width="1108" height="584" alt="image" src="https://github.com/user-attachments/assets/c457643a-ece5-47bb-ab6e-7f3974862dc9" />
+
+
 
 ## 機能
 
