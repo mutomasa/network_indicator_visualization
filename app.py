@@ -483,8 +483,39 @@ def create_node2vec_tab(G: nx.Graph):
         - q > 1: 深さ優先探索的
         """)
     
-    # 実行ボタン
-    if st.button("Node2Vec実行", type="primary"):
+    # 実行制御（セレクトボックスを使用）
+    st.markdown("---")
+    
+    # 実行状態の確認
+    has_data = bool(st.session_state.node2vec_walks and st.session_state.node2vec_embeddings)
+    
+    if has_data:
+        st.success("✅ Node2Vec実行済み")
+        st.info(f"📊 ウォーク数: {len(st.session_state.node2vec_walks)}, 埋め込み数: {len(st.session_state.node2vec_embeddings)}")
+        
+        # 再実行オプション
+        node2vec_action = st.selectbox(
+            "Node2Vec操作:",
+            ["待機", "再実行"],
+            key="node2vec_action_select"
+        )
+        
+        if node2vec_action == "再実行":
+            st.warning("⚠️ 再実行すると既存のデータが上書きされます")
+            execute_node2vec = True
+        else:
+            execute_node2vec = False
+    else:
+        st.info("🚀 Node2Vecを実行してください")
+        node2vec_action = st.selectbox(
+            "Node2Vec操作:",
+            ["待機", "実行"],
+            key="node2vec_first_run_select"
+        )
+        
+        execute_node2vec = (node2vec_action == "実行")
+    
+    if execute_node2vec:
         
         # Node2Vecインスタンス作成
         node2vec = Node2Vec(
@@ -525,82 +556,139 @@ def create_node2vec_tab(G: nx.Graph):
         
         # 結果表示
         st.success(f"Node2Vec完了！{len(walks)}個のウォークを生成しました")
+        st.info("✅ 実行完了！他のタブを選択してください。")
         
         # セッション状態でタブを管理
         if 'active_tab' not in st.session_state:
             st.session_state.active_tab = 0
             
+        # Node2Vec実行済みの場合のみタブを表示
+        if not (st.session_state.node2vec_walks and st.session_state.node2vec_embeddings):
+            st.info("👆 Node2Vecを実行するとタブが表示されます")
+            return
+        
         # タブで結果表示
         tab_names = ["埋め込み可視化", "ウォーク統計", "リアルタイム可視化", "埋め込みデータ"]
         
-        # アニメーション中は強制的にリアルタイム可視化タブに切り替え
-        if st.session_state.get('animation_running', False) or st.session_state.get('force_realtime_tab', False):
-            st.session_state.active_tab = 2
-            if not st.session_state.get('animation_running', False):
-                st.session_state.force_realtime_tab = False
+        # アニメーション中はタブ選択を無効化
+        if st.session_state.get('animation_running', False):
+            st.warning("🎬 アニメーション実行中 - タブ切り替えは無効です")
+            # アニメーション中は強制的にリアルタイム可視化を表示
+            selected_tab = "リアルタイム可視化"
+            # 無効化されたラジオボタンを表示
+            st.radio("タブを選択", tab_names, 
+                    index=2,  # リアルタイム可視化のインデックス
+                    horizontal=True, 
+                    disabled=True,
+                    key="disabled_tab_selector")
+        else:
+            # 通常時のタブ選択
+            selected_tab = st.radio("タブを選択", tab_names, 
+                                   index=st.session_state.active_tab, 
+                                   horizontal=True, 
+                                   key="node2vec_tab_selector")
+            
+            # タブインデックスを更新
+            if selected_tab in tab_names:
+                st.session_state.active_tab = tab_names.index(selected_tab)
         
-        # タブ選択をセッション状態で管理  
-        selected_tab = st.radio("タブを選択", tab_names, 
-                               index=st.session_state.active_tab, 
-                               horizontal=True, 
-                               key="node2vec_tab_selector")
+        # デバッグ情報（一時的）
+        with st.expander("🔧 デバッグ情報"):
+            st.write(f"選択されたタブ: {selected_tab}")
+            st.write(f"アクティブタブインデックス: {st.session_state.active_tab}")
+            st.write(f"アニメーション実行中: {st.session_state.get('animation_running', False)}")
+            st.write(f"ウォークデータ数: {len(st.session_state.get('node2vec_walks', []))}")
+            st.write(f"埋め込みデータ数: {len(st.session_state.get('node2vec_embeddings', {}))}")
+            st.write(f"Node2Vec実行済み: {bool(st.session_state.get('node2vec_walks') and st.session_state.get('node2vec_embeddings'))}")
+            st.write(f"Node2Vec操作選択: {st.session_state.get('node2vec_action_select', 'なし')}")
+            st.write(f"初回実行選択: {st.session_state.get('node2vec_first_run_select', 'なし')}")
         
-        # タブインデックスを更新（アニメーション中でない場合のみ）
-        if (selected_tab in tab_names and 
-            not st.session_state.get('animation_running', False) and 
-            not st.session_state.get('force_realtime_tab', False)):
-            st.session_state.active_tab = tab_names.index(selected_tab)
+        # アニメーション中は他のタブ内容を表示しない
+        if st.session_state.get('animation_running', False) and selected_tab != "リアルタイム可視化":
+            st.error("🚫 アニメーション実行中は他のタブを表示できません")
+            return
         
         if selected_tab == "埋め込み可視化":
-            # 次元削減
-            embedding_matrix = np.array([st.session_state.node2vec_embeddings[node] for node in G.nodes()])
+            # 埋め込みデータの確認
+            if not st.session_state.node2vec_embeddings:
+                st.warning("⚠️ 埋め込みデータがありません。先にNode2Vecを実行してください。")
+                return
+            
+            try:
+                st.write("🔍 埋め込み可視化を開始しています...")
+                
+                # 次元削減
+                embedding_matrix = np.array([st.session_state.node2vec_embeddings[node] for node in G.nodes()])
+                st.write(f"✅ 埋め込み行列作成完了: {embedding_matrix.shape}")
+                
+            except Exception as e:
+                st.error(f"❌ 埋め込み行列作成エラー: {e}")
+                st.write("利用可能なノード:", list(G.nodes())[:10])
+                st.write("埋め込みキー:", list(st.session_state.node2vec_embeddings.keys())[:10])
+                return
             
             # 可視化手法選択
             viz_method = st.selectbox("可視化手法", ["t-SNE", "PCA", "UMAP"])
             
-            if viz_method == "t-SNE":
-                reducer = TSNE(n_components=2, random_state=42)
-            elif viz_method == "PCA":
-                reducer = PCA(n_components=2, random_state=42)
-            else:  # UMAP
-                reducer = umap.UMAP(n_components=2, random_state=42)
+            try:
+                st.write(f"🎯 {viz_method}による次元削減を実行中...")
+                
+                if viz_method == "t-SNE":
+                    reducer = TSNE(n_components=2, random_state=42)
+                elif viz_method == "PCA":
+                    reducer = PCA(n_components=2, random_state=42)
+                else:  # UMAP
+                    reducer = umap.UMAP(n_components=2, random_state=42)
             
-            with st.spinner(f"{viz_method}による次元削減中..."):
-                embedding_2d = reducer.fit_transform(embedding_matrix)
-            
-            # 可視化
-            fig = go.Figure()
-            
-            # ノードをプロット
-            fig.add_trace(go.Scatter(
-                x=embedding_2d[:, 0],
-                y=embedding_2d[:, 1],
-                mode='markers+text',
-                text=[str(node) for node in G.nodes()],
-                textposition="middle center",
-                marker=dict(
-                    size=10,
-                    color=list(range(len(G.nodes()))),
-                    colorscale='Viridis',
-                    showscale=True,
-                    colorbar=dict(title="ノードID")
-                ),
-                hovertemplate='<b>ノード %{text}</b><br>' +
-                            'X: %{x:.3f}<br>' +
-                            'Y: %{y:.3f}<extra></extra>',
-                name='ノード'
-            ))
-            
-            fig.update_layout(
-                title=f"Node2Vec埋め込み可視化 ({viz_method})",
-                xaxis_title=f"{viz_method} 第1成分",
-                yaxis_title=f"{viz_method} 第2成分",
-                height=600
-            )
-            
-            st.plotly_chart(fig, use_container_width=True)
+                with st.spinner(f"{viz_method}による次元削減中..."):
+                    embedding_2d = reducer.fit_transform(embedding_matrix)
+                
+                st.write(f"✅ 次元削減完了: {embedding_2d.shape}")
+                
+                # 可視化
+                fig = go.Figure()
+                
+                # ノードをプロット
+                fig.add_trace(go.Scatter(
+                    x=embedding_2d[:, 0],
+                    y=embedding_2d[:, 1],
+                    mode='markers+text',
+                    text=[str(node) for node in G.nodes()],
+                    textposition="middle center",
+                    marker=dict(
+                        size=10,
+                        color=list(range(len(G.nodes()))),
+                        colorscale='Viridis',
+                        showscale=True,
+                        colorbar=dict(title="ノードID")
+                    ),
+                    hovertemplate='<b>ノード %{text}</b><br>' +
+                                'X: %{x:.3f}<br>' +
+                                'Y: %{y:.3f}<extra></extra>',
+                    name='ノード'
+                ))
+                
+                fig.update_layout(
+                    title=f"Node2Vec埋め込み可視化 ({viz_method})",
+                    xaxis_title=f"{viz_method} 第1成分",
+                    yaxis_title=f"{viz_method} 第2成分",
+                    height=600
+                )
+                
+                st.plotly_chart(fig, use_container_width=True)
+                st.success("🎉 埋め込み可視化完了！")
+                
+            except Exception as e:
+                st.error(f"❌ 可視化処理エラー: {e}")
+                import traceback
+                st.code(traceback.format_exc())
         
         elif selected_tab == "ウォーク統計":
+            # ウォークデータの確認
+            if not st.session_state.node2vec_walks:
+                st.warning("⚠️ ウォークデータがありません。先にNode2Vecを実行してください。")
+                return
+            
             # ウォーク統計
             st.subheader("ランダムウォーク統計")
             
@@ -633,16 +721,21 @@ def create_node2vec_tab(G: nx.Graph):
                 st.text(f"ウォーク {i+1}: {' → '.join(walk)}")
         
         elif selected_tab == "リアルタイム可視化":
+            # ウォークデータの確認
+            if not st.session_state.node2vec_walks:
+                st.warning("⚠️ ウォークデータがありません。先にNode2Vecを実行してください。")
+                st.info("👆 Node2Vec実行後、このタブでアニメーションを楽しめます！")
+                return
+            
             # リアルタイム可視化
             st.subheader("🎬 ランダムウォーク アニメーション")
             
-            # アニメーション設定
+            # アニメーション設定（ボタンなし）
             col1, col2 = st.columns(2)
             with col1:
-                animation_speed = st.slider("アニメーション速度 (秒)", 0.1, 2.0, 0.5, 0.1)
                 show_path_history = st.checkbox("パス履歴を表示", value=True)
-            with col2:
                 max_steps = st.slider("最大ステップ数", 5, 50, 20)
+            with col2:
                 highlight_current = st.checkbox("現在ノードを強調", value=True)
             
             # セッション状態でアニメーション制御
@@ -658,50 +751,89 @@ def create_node2vec_tab(G: nx.Graph):
             # セッション状態からwalksを取得
             walks = st.session_state.node2vec_walks
             
-            # ボタン
-            col1, col2, col3 = st.columns(3)
-            with col1:
-                start_animation = st.button("🎬 アニメーション開始", type="primary", key="start_anim_btn")
-                if start_animation:
+            # アニメーション制御（完全にボタンなし）
+            st.subheader("🎮 アニメーション制御")
+            
+            # セレクトボックスによる操作選択
+            animation_action = st.selectbox(
+                "🎬 アニメーション操作:",
+                ["停止", "開始", "一時停止", "続行", "リセット"],
+                index=0,
+                key="animation_action_selector"
+            )
+            
+            # セレクトボックスの選択に基づく操作実行
+            animation_running = st.session_state.get('animation_running', False)
+            
+            # 操作実行
+            if animation_action == "開始" and not animation_running:
+                if walks:
                     # グラフレイアウト
                     st.session_state.graph_pos = nx.spring_layout(G, seed=42)
                     
-                    # アニメーション用のデータ準備
-                    if walks:
-                        # 適度な長さのウォークを選択
-                        suitable_walks = [w for w in walks if len(w) >= 5]
-                        if suitable_walks:
-                            selected_walk = random.choice(suitable_walks)[:max_steps]
-                            st.session_state.sample_walk = selected_walk
-                        else:
-                            selected_walk = random.choice(walks)[:max_steps]
-                            st.session_state.sample_walk = selected_walk
+                    # 適度な長さのウォークを選択
+                    suitable_walks = [w for w in walks if len(w) >= 5]
+                    if suitable_walks:
+                        selected_walk = random.choice(suitable_walks)[:max_steps]
+                        st.session_state.sample_walk = selected_walk
                     else:
-                        st.error("ウォークデータがありません。先にNode2Vecを実行してください。")
-                        st.session_state.sample_walk = []
+                        selected_walk = random.choice(walks)[:max_steps]
+                        st.session_state.sample_walk = selected_walk
                     
-                    if st.session_state.sample_walk:
-                        st.session_state.animation_step = 0
-                        st.session_state.animation_running = True
-                        st.session_state.force_realtime_tab = True
-                        st.success("アニメーション開始！")
-                    st.rerun()
+                    # アニメーション開始（タブを固定）
+                    st.session_state.animation_step = 0
+                    st.session_state.animation_running = True
+                    st.session_state.paused = False
+                    st.session_state.active_tab = 2  # リアルタイム可視化タブに固定
+                    st.success("🎬 アニメーション開始！タブが固定されました。")
+                else:
+                    st.error("ウォークデータがありません。先にNode2Vecを実行してください。")
+            
+            elif animation_action == "一時停止" and animation_running:
+                st.session_state.animation_running = False
+                st.session_state.paused = True
+                st.info("⏸️ アニメーション一時停止")
+            
+            elif animation_action == "続行" and st.session_state.get('paused', False):
+                st.session_state.animation_running = True
+                st.session_state.paused = False
+                st.info("▶️ アニメーション続行")
+            
+            elif animation_action == "リセット":
+                st.session_state.animation_running = False
+                st.session_state.animation_step = 0
+                st.session_state.sample_walk = []
+                st.session_state.paused = False
+                st.info("🔄 アニメーションリセット - タブ切り替えが有効になりました")
+            
+            # スライダーでアニメーション速度を調整
+            st.markdown("---")
+            animation_speed = st.slider(
+                "🕓 アニメーション速度 (秒)", 
+                min_value=0.1, 
+                max_value=3.0, 
+                value=1.0, 
+                step=0.1,
+                key="anim_speed_slider"
+            )
+            
+            # 現在の状態表示
+            st.markdown("---")
+            col1, col2, col3 = st.columns(3)
+            with col1:
+                if st.session_state.get('animation_running', False):
+                    st.success("🎬 実行中")
+                elif st.session_state.get('paused', False):
+                    st.warning("⏸️ 一時停止")
+                else:
+                    st.info("⏹️ 停止中")
             
             with col2:
-                pause_animation = st.button("⏸️ 一時停止", key="pause_anim_btn")
-                if pause_animation:
-                    st.session_state.animation_running = False
-                    st.info("アニメーション一時停止")
-                    st.rerun()
+                if st.session_state.get('sample_walk', []):
+                    st.metric("進捗", f"{st.session_state.get('animation_step', 0)}/{len(st.session_state.sample_walk)}")
             
             with col3:
-                reset_animation = st.button("🔄 リセット", key="reset_anim_btn")
-                if reset_animation:
-                    st.session_state.animation_running = False
-                    st.session_state.animation_step = 0
-                    st.session_state.sample_walk = []
-                    st.info("アニメーションリセット")
-                    st.rerun()
+                st.metric("ウォーク数", len(walks))
             
             # アニメーション実行
             if st.session_state.get('animation_running', False) and st.session_state.get('sample_walk', []):
@@ -817,16 +949,18 @@ def create_node2vec_tab(G: nx.Graph):
                     # 少し待機してから次のステップへ進む
                     placeholder = st.empty()
                     with placeholder.container():
-                        time.sleep(animation_speed)
+                        time.sleep(st.session_state.get('anim_speed_slider', 1.0))
                     placeholder.empty()
                     
-                    # 次のステップに進む
+                    # 次のステップに進む（自動進行のためにrerunは必要）
                     st.session_state.animation_step += 1
+                    # アニメーション継続のため最小限のrerunを使用
+                    time.sleep(0.1)  # 短い遅延
                     st.rerun()
                 else:
                     # アニメーション完了
                     st.session_state.animation_running = False
-                    st.success("🎉 アニメーション完了！")
+                    st.success("🎉 アニメーション完了！タブ切り替えが有効になりました。")
                     progress.empty()
                     
             elif not st.session_state.sample_walk and st.session_state.animation_running:
@@ -849,6 +983,11 @@ def create_node2vec_tab(G: nx.Graph):
                     st.info("ウォークデータがありません。Node2Vecを実行してください。")
         
         elif selected_tab == "埋め込みデータ":
+            # 埋め込みデータの確認
+            if not st.session_state.node2vec_embeddings:
+                st.warning("⚠️ 埋め込みデータがありません。先にNode2Vecを実行してください。")
+                return
+            
             # 埋め込みデータ表示
             st.subheader("ノード埋め込みベクトル")
             
